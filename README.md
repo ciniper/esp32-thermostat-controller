@@ -47,6 +47,9 @@ source venv/bin/activate
 pip install esphome
 ```
 
+**For detailed ESPHome installation instructions and alternative methods, see the official documentation:**
+https://esphome.io/guides/getting_started_command_line/#bonus-esphome-device-builder
+
 ### 2. Project Structure
 
 After cloning/downloading this repository, your project structure should be:
