@@ -1,0 +1,245 @@
+esphome:
+  name: thermostat
+  friendly_name: Thermostat
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+# Enable logging
+logger:
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: "MNW5SzvqXqW6m4qvx/+BY1Dsw2/4IJSYL4QVLAGehsE="
+
+ota:
+  - platform: esphome
+    password: "fbec7a35584d84b61a6412a9847a4b35"
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+    ssid: "Thermostat Fallback Hotspot"
+    password: "LjIM7auzuvHI"
+
+captive_portal:
+
+# Web server for local control
+web_server:
+  port: 80
+
+# Onboard LED for testing
+light:
+  - platform: binary
+    name: "Test LED"
+    output: led_output
+    id: onboard_led
+
+output:
+  - platform: gpio
+    pin: GPIO2
+    id: led_output
+  
+  # Servo PWM output
+  - platform: ledc
+    pin: GPIO12  # D12 pin
+    id: servo_pwm
+    frequency: 50 Hz
+
+# Sensors
+sensor:
+  # DHT11 Temperature and Humidity Sensor
+  - platform: dht
+    pin: 
+      number: GPIO4  # D4 pin
+      mode:
+        input: true
+        pullup: true
+    temperature:
+      id: dht_temperature
+      internal: true  # Process internally first
+      filters:
+        - filter_out: nan
+    humidity:
+      id: dht_humidity
+      internal: true  # Hide from UI
+      filters:
+        - filter_out: nan
+    update_interval: 5s  # Faster updates for debugging
+    model: DHT11
+  
+  # Temperature display (positioned after automation enabled)
+  - platform: template
+    name: "Temperature"
+    id: temperature_display
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(dht_temperature).has_state()) {
+        return id(dht_temperature).state;
+      }
+      return NAN;
+    update_interval: 5s
+
+# Servo Control
+servo:
+  - id: motor_servo
+    output: servo_pwm
+    auto_detach_time: 2s  # Stops sending signal after 2s to prevent jitter
+    transition_length: 1s  # Smooth movement over 1 second
+
+# Manual servo control via web interface
+number:
+  - platform: template
+    name: "Test Servo Position"
+    id: servo_position
+    min_value: -100
+    max_value: 100
+    step: 5
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"
+    on_value:
+      then:
+        - servo.write:
+            id: motor_servo
+            level: !lambda 'return x / 100.0;'
+  
+  # Temperature threshold configuration
+  - platform: template
+    name: "Flip Thermostat at Temperature"
+    id: temp_setpoint_high
+    min_value: 15
+    max_value: 35
+    step: 0.5
+    initial_value: 24
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer-chevron-up"
+    
+
+# Switch controls
+switch:
+  # Enable/disable automation
+  - platform: template
+    name: "Automation Enabled"
+    id: automation_enabled
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    icon: "mdi:thermostat-auto"
+  
+  # Test servo with on/off positions
+  - platform: template
+    name: "Test Servo"
+    id: motor_switch
+    optimistic: true
+    on_turn_on:
+      - servo.write:
+          id: motor_servo
+          level: 50%  # Move to "on" position
+    on_turn_off:
+      - servo.write:
+          id: motor_servo
+          level: -50%  # Move to "off" position
+
+# Global variable to track last flip time
+globals:
+  - id: last_flip_time
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
+# Status indicators
+text_sensor:
+  - platform: template
+    name: "Last Flip Time"
+    id: last_flip_time_text
+    icon: "mdi:clock-outline"
+    lambda: |-
+      if (id(last_flip_time) == 0) {
+        return {"Never"};
+      }
+      uint32_t seconds_ago = (millis() / 1000) - id(last_flip_time);
+      if (seconds_ago < 60) {
+        return {str_sprintf("%d seconds ago", seconds_ago)};
+      } else if (seconds_ago < 3600) {
+        return {str_sprintf("%d minutes ago", seconds_ago / 60)};
+      } else {
+        return {str_sprintf("%d hours ago", seconds_ago / 3600)};
+      }
+    update_interval: 10s
+
+binary_sensor:
+  # Cooldown indicator
+  - platform: template
+    name: "Cooldown Active"
+    id: cooldown_active
+    icon: "mdi:timer-sand"
+    lambda: |-
+      if (id(last_flip_time) == 0) {
+        return false;
+      }
+      uint32_t seconds_since = (millis() / 1000) - id(last_flip_time);
+      return seconds_since < 300;  // 5 minute cooldown
+
+# Simple interval-based temperature check
+interval:
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            and:
+              - switch.is_on: automation_enabled
+              - lambda: |-
+                  if (!id(dht_temperature).has_state()) return false;
+                  
+                  float current_temp = id(dht_temperature).state;
+                  float threshold = id(temp_setpoint_high).state;
+                  uint32_t current_time = millis() / 1000;
+                  
+                  // Handle first flip (when last_flip_time is 0)
+                  bool never_flipped = (id(last_flip_time) == 0);
+                  uint32_t time_since_last = never_flipped ? 999999 : (current_time - id(last_flip_time));
+                  
+                  ESP_LOGD("thermostat", "Temp: %.1f°C, Threshold: %.1f°C, Time since: %s", 
+                           current_temp, threshold, 
+                           never_flipped ? "Never" : str_sprintf("%d sec", time_since_last).c_str());
+                  
+                  // Check if conditions are met (allow immediate flip if never flipped)
+                  bool should_trigger = (current_temp >= threshold && (never_flipped || time_since_last > 300));
+                  
+                  if (should_trigger) {
+                    ESP_LOGI("thermostat", "CONDITIONS MET! Triggering servo flip");
+                  }
+                  
+                  return should_trigger;
+          then:
+            - logger.log: 
+                format: "Temperature exceeded %.1f°C - flipping thermostat OFF"
+                args: ['id(temp_setpoint_high).state']
+            - globals.set:
+                id: last_flip_time
+                value: !lambda 'return millis() / 1000;'
+            # Move servo to flip the switch
+            - servo.write:
+                id: motor_servo
+                level: 50%  # Position to flip switch OFF
+            - delay: 2s  # Wait for servo to reach position
+            # Return servo to neutral position
+            - servo.write:
+                id: motor_servo
+                level: 0%  # Return to center/neutral
+            - delay: 2s  # Wait for return
+            - servo.detach: motor_servo  # Stop sending signal to prevent jitter
+    
+
+

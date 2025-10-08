@@ -1,0 +1,21 @@
+# ESPHome secrets file - contains WiFi credentials
+config/secrets.yaml
+
+# Python virtual environment
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# ESPHome build files
+.esphome/
