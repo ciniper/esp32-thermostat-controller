@@ -2,11 +2,9 @@
 
 ## Project Purpose
 
-This project creates an automated system that physically turns OFF an existing thermostat when the room temperature exceeds a specified threshold. Using an ESP32 microcontroller, a DHT11 temperature sensor, and a servo motor, the system monitors room temperature and mechanically flips the thermostat switch to the OFF position when it gets too warm, preventing unnecessary heating.
+A friend of mine lives in a old building that has an ON/OFF thermostat that he'd like to be able to switch off automatically once it gets warm enough. He's going to 3D print the connection to the servo.
 
-The key insight is that this doesn't replace your thermostat - it works alongside it to automatically turn it OFF when the room reaches your desired maximum temperature, saving energy and preventing overheating.
-
-## Hardware Requirements
+## Hardware
 
 - ESP32 Development Board
 - DHT11 Temperature/Humidity Sensor
@@ -14,17 +12,8 @@ The key insight is that this doesn't replace your thermostat - it works alongsid
 - Jumper wires
 - USB cable for power and programming
 
-### Wiring Connections
-
-#### DHT11 Sensor
-- VCC (Middle pin) → 3.3V or 5V on ESP32
-- GND (Top pin) → GND on ESP32
-- Signal (Bottom pin) → GPIO4 (D4) on ESP32
-
-#### SG90 Servo
-- Red wire → VIN (5V) on ESP32
-- Brown wire → GND on ESP32
-- Orange wire → GPIO12 (D12) on ESP32
+### Wiring
+See `dht22_wiring_diagram.md` and `sg90_servo_wiring.md`
 
 ## Software Setup
 
@@ -108,7 +97,7 @@ esphome run config/thermostat.yaml
 
 ### 6. Access Web Interface
 
-Once uploaded, access the web interface at `http://<esp32-ip-address>` to monitor and control the system.
+Once uploaded, access the web interface at `http://thermostat.local` or by clicking `Visit` on the device on the ESPHome Dashboard running at `http://0.0.0.0:6052`. 
 
 ## Web Interface Controls
 
@@ -178,51 +167,3 @@ Once uploaded, access the web interface at `http://<esp32-ip-address>` to monito
    - Detaches (stops sending signal to prevent jitter)
 
 4. **Cooldown Period**: After flipping, system enters 5-minute cooldown to prevent rapid cycling
-
-## Troubleshooting
-
-### Temperature Not Reading
-- Check DHT11 wiring (especially pull-up on data line)
-- Verify GPIO4 (D4) connection
-- Look for "Communication failed" errors in logs
-
-### Servo Not Moving
-- Ensure 5V power is connected (VIN pin)
-- Check orange signal wire on GPIO12 (D12)
-- Test with "Test Servo" switch
-- Verify servo isn't mechanically blocked
-
-### Automation Not Triggering
-- Confirm "Automation Enabled" is ON
-- Check temperature is above threshold
-- Verify cooldown period has expired (5 minutes)
-- Monitor logs: `esphome logs config/thermostat.yaml`
-
-### Viewing Debug Information
-```bash
-# View live logs
-esphome logs config/thermostat.yaml
-
-# Look for these debug messages:
-# "Temp: XX.X°C, Threshold: XX.X°C, Time since: XXX"
-# "CONDITIONS MET! Triggering servo flip"
-```
-
-## Safety Notes
-
-- The servo physically interacts with your thermostat - ensure mounting is secure
-- System includes 5-minute cooldown to prevent mechanical wear
-- Manual override always available via "Automation Enabled" switch
-- Test thoroughly before leaving unattended
-
-## Configuration Files
-
-- `config/thermostat.yaml` - Main ESPHome configuration
-- `config/secrets.yaml` - WiFi credentials (not tracked in git)
-
-## Future Enhancements
-
-- Add minimum temperature threshold for two-way control
-- Implement scheduling for different temperature thresholds at different times
-- Add MQTT integration for Home Assistant
-- Include battery backup for power outages
