@@ -1,0 +1,49 @@
+ESP32 Thermostat Controller – Setup & Troubleshooting Summary
+==============================================================
+
+This file documents the steps taken to successfully build and flash the ESP32 thermostat controller firmware using ESPHome on Windows.
+
+1. Installed ESPHome and Identified Version Issue
+-------------------------------------------------
+- Initially attempted to run `esphome run config/thermostat.yaml`.
+- Found that the installed ESPHome version was **2022.9.4**, which was too old for the project's YAML configuration.
+- Attempting `pip install --upgrade esphome` did not upgrade because the system Python version was too old.
+
+2. Installed Newer Python & Recreated Virtual Environment
+---------------------------------------------------------
+- Installed Python 3.11.
+- Deleted old `venv` and created a fresh one using the new Python.
+- Installed ESPHome again inside the new environment.
+- Verified ESPHome successfully upgraded to a **2025.x** version.
+
+3. Fixed ESP-IDF Build Issues by Avoiding Git Bash
+---------------------------------------------------
+- ESPHome using the ESP-IDF framework failed while running inside **MINGW64/Git Bash** because:
+  "MSys/Mingw is not supported."
+- Solution: Run ESPHome commands inside **PowerShell or CMD** instead.
+
+4. Successfully Compiled Firmware
+----------------------------------
+- After switching terminals, the project successfully built using the ESP-IDF or Arduino framework.
+
+5. Flashing Failed Due to CP2102 Driver Issue
+---------------------------------------------
+- ESPHome detected COM3 but flashing produced:
+  "Failed to connect to ESP32: No serial data received."
+- Device Manager showed the board as **CP2102 USB to UART Bridge**.
+- Problem traced to missing / outdated CP2102 drivers.
+
+6. Installed Official CP2102 Drivers
+------------------------------------
+- Installed the Silicon Labs CP210x USB-to-UART driver from:
+  https://www.silabs.com/developers/usb-to-uart-bridge-vcp-drivers
+- After installation, flashing via USB worked immediately.
+
+7. Successful Flash & Next Steps
+--------------------------------
+- Firmware flashed successfully over USB.
+- ESP32 is now able to join Wi-Fi and serve the thermostat interface.
+- Future updates can be performed **OTA** using:
+  `esphome run config/thermostat.yaml` → select option 2.
+
+This document can be added to the repository as a reference for others setting up the project on Windows.
