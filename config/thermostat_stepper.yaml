@@ -82,15 +82,15 @@ sensor:
   - platform: template
     name: "Temperature"
     id: temperature_display
-    unit_of_measurement: "°C"
+    unit_of_measurement: "°F"
     icon: "mdi:thermometer"
     accuracy_decimals: 1
     lambda: |-
       if (id(dht_temperature).has_state()) {
-        return id(dht_temperature).state;
+        return (id(dht_temperature).state * 9.0 / 5.0) + 32.0;
       }
       return NAN;
-    update_interval: 5s
+    update_interval: 20s
 
 stepper:
   - platform: uln2003
@@ -111,13 +111,13 @@ number:
   - platform: template
     name: "Flip Thermostat at Temperature"
     id: temp_setpoint_high
-    min_value: 15
-    max_value: 35
-    step: 0.5
-    initial_value: 24
+    min_value: 60
+    max_value: 90
+    step: 1
+    initial_value: 75
     optimistic: true
     restore_value: true
-    unit_of_measurement: "°C"
+    unit_of_measurement: "°F"
     icon: "mdi:thermometer-alert"
 
   # Relative movement used for Home/Off actions (positive direction)
@@ -260,7 +260,7 @@ interval:
             lambda: |-
               return id(automation_enabled).state &&
                      id(dht_temperature).has_state() &&
-                     (id(dht_temperature).state > id(temp_setpoint_high).state) &&
+                     (((id(dht_temperature).state * 9.0 / 5.0) + 32.0) > id(temp_setpoint_high).state) &&
                      (!id(cooldown_active).state);
           then:
             - logger.log: "Temperature above setpoint and automation enabled: flipping thermostat (relative)"
