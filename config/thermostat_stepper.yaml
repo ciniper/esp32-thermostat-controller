@@ -1,0 +1,275 @@
+esphome:
+  name: thermostat
+  friendly_name: Thermostat
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+globals:
+  - id: steps_per_rev
+    type: float
+    restore_value: no
+    initial_value: '4096.0'
+  - id: last_flip_time
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
+
+# Enable logging
+logger:
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: "MNW5SzvqXqW6m4qvx/+BY1Dsw2/4IJSYL4QVLAGehsE="
+
+ota:
+  - platform: esphome
+    password: "fbec7a35584d84b61a6412a9847a4b35"
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+    ssid: "Thermostat Fallback Hotspot"
+    password: "LjIM7auzuvHI"
+
+captive_portal:
+
+# Web server for local control
+web_server:
+  port: 80
+
+# Onboard LED for testing
+light:
+  - platform: binary
+    name: "Test LED"
+    output: led_output
+    id: onboard_led
+
+output:
+  - platform: gpio
+    pin: GPIO2
+    id: led_output
+
+sensor:
+  # DHT11 Temperature and Humidity Sensor
+  - platform: dht
+    pin: 
+      number: GPIO4  # D4 pin
+      mode:
+        input: true
+        pullup: true
+    temperature:
+      id: dht_temperature
+      internal: true  # Process internally first
+      filters:
+        - filter_out: nan
+    humidity:
+      id: dht_humidity
+      internal: true  # Hide from UI
+      filters:
+        - filter_out: nan
+    update_interval: 5s  # Faster updates for debugging
+    model: DHT11
+  
+  # Temperature display (positioned after automation enabled)
+  - platform: template
+    name: "Temperature"
+    id: temperature_display
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer"
+    accuracy_decimals: 1
+    lambda: |-
+      if (id(dht_temperature).has_state()) {
+        return id(dht_temperature).state;
+      }
+      return NAN;
+    update_interval: 5s
+
+stepper:
+  - platform: uln2003
+    id: thermostat_stepper
+    pin_a: GPIO14
+    pin_b: GPIO27
+    pin_c: GPIO26
+    pin_d: GPIO25
+    step_mode: HALF_STEP
+    sleep_when_done: true
+    max_speed: 250 steps/s
+    acceleration: 200 steps/s^2
+    deceleration: 200 steps/s^2
+
+# Dial controls
+number:
+  # Temperature threshold for automatic flip
+  - platform: template
+    name: "Flip Thermostat at Temperature"
+    id: temp_setpoint_high
+    min_value: 15
+    max_value: 35
+    step: 0.5
+    initial_value: 24
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "°C"
+    icon: "mdi:thermometer-alert"
+
+  # Relative movement used for Home/Off actions (positive direction)
+  - platform: template
+    name: "Thermostat OFF Movement"
+    id: thermostat_off_movement_deg
+    min_value: 0
+    max_value: 720
+    step: 1
+    initial_value: 330
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "°"
+    icon: "mdi:arrow-right-bold-circle"
+
+  # Relative movement used for ON actions (positive magnitude; button applies negative direction)
+  - platform: template
+    name: "Thermostat ON Movement"
+    id: thermostat_on_movement_deg
+    min_value: 0
+    max_value: 720
+    step: 1
+    initial_value: 330
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "°"
+    icon: "mdi:arrow-left-bold-circle"
+
+  # Manual relative move (enter + or - degrees)
+  - platform: template
+    name: "Manual Move Degrees"
+    id: manual_move_deg
+    min_value: -720
+    max_value: 720
+    step: 1
+    initial_value: 0
+    optimistic: true
+    restore_value: false
+    unit_of_measurement: "°"
+    icon: "mdi:gesture-tap-button"
+    set_action:
+      then:
+        - stepper.set_target:
+            id: thermostat_stepper
+            target: !lambda |-
+              const float delta_steps_f = (x * id(steps_per_rev)) / 360.0f;
+              const int32_t delta_steps = (int32_t) lroundf(delta_steps_f);
+              return id(thermostat_stepper).current_position + delta_steps;
+
+button:
+  - platform: template
+    name: "Home / OFF"
+    id: btn_home_off
+    icon: "mdi:power"
+    on_press:
+      then:
+        - stepper.set_target:
+            id: thermostat_stepper
+            target: !lambda |-
+              const float deg = id(thermostat_off_movement_deg).state;
+              const int32_t delta_steps = (int32_t) lroundf((deg * id(steps_per_rev)) / 360.0f);
+              return id(thermostat_stepper).current_position + delta_steps;
+        - lambda: |-
+            id(last_flip_time) = millis() / 1000;
+
+  - platform: template
+    name: "ON"
+    id: btn_on
+    icon: "mdi:power-on"
+    on_press:
+      then:
+        - stepper.set_target:
+            id: thermostat_stepper
+            target: !lambda |-
+              const float deg = id(thermostat_on_movement_deg).state;
+              const int32_t delta_steps = (int32_t) lroundf((deg * id(steps_per_rev)) / 360.0f);
+              return id(thermostat_stepper).current_position - delta_steps;
+        - lambda: |-
+            id(last_flip_time) = millis() / 1000;
+
+text_sensor:
+  - platform: template
+    name: "Last Flip Time"
+    id: last_flip_time_text
+    icon: "mdi:clock-outline"
+    lambda: |-
+      if (id(last_flip_time) == 0) {
+        return {"Never"};
+      }
+      uint32_t seconds_ago = (millis() / 1000) - id(last_flip_time);
+      if (seconds_ago < 60) {
+        return {str_sprintf("%d seconds ago", seconds_ago)};
+      } else if (seconds_ago < 3600) {
+        return {str_sprintf("%d minutes ago", seconds_ago / 60)};
+      } else {
+        return {str_sprintf("%d hours ago", seconds_ago / 3600)};
+      }
+    update_interval: 10s
+
+binary_sensor:
+  # Cooldown indicator
+  - platform: template
+    name: "Cooldown Active"
+    id: cooldown_active
+    icon: "mdi:timer-sand"
+    lambda: |-
+      if (id(last_flip_time) == 0) {
+        return false;
+      }
+      uint32_t seconds_since = (millis() / 1000) - id(last_flip_time);
+      return seconds_since < 300;  // 5 minute cooldown
+
+# Simple interval-based temperature check
+switch:
+  - platform: template
+    name: "Automation Enabled"
+    id: automation_enabled
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on:
+      then:
+        - stepper.set_target:
+            id: thermostat_stepper
+            target: !lambda |-
+              const float deg = id(thermostat_off_movement_deg).state;
+              const int32_t delta_steps = (int32_t) lroundf((deg * id(steps_per_rev)) / 360.0f);
+              return id(thermostat_stepper).current_position + delta_steps;
+        - lambda: |-
+            id(last_flip_time) = millis() / 1000;
+        - text_sensor.template.publish:
+            id: last_flip_time_text
+            state: !lambda |-
+              return {"Just now"};
+
+interval:
+  - interval: 30s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(automation_enabled).state &&
+                     id(dht_temperature).has_state() &&
+                     (id(dht_temperature).state > id(temp_setpoint_high).state) &&
+                     (!id(cooldown_active).state);
+          then:
+            - logger.log: "Temperature above setpoint and automation enabled: flipping thermostat (relative)"
+            - stepper.set_target:
+                id: thermostat_stepper
+                target: !lambda |-
+                  const float deg = id(thermostat_off_movement_deg).state;
+                  const int32_t delta_steps = (int32_t) lroundf((deg * id(steps_per_rev)) / 360.0f);
+                  return id(thermostat_stepper).current_position + delta_steps;
+            - lambda: |-
+                id(last_flip_time) = millis() / 1000;
+
