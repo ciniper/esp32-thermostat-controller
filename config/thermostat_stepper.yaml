@@ -16,6 +16,10 @@ globals:
     type: uint32_t
     restore_value: no
     initial_value: '0'
+  - id: boot_timestamp
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
 
 
 # Enable logging
@@ -25,6 +29,7 @@ logger:
 api:
   encryption:
     key: "MNW5SzvqXqW6m4qvx/+BY1Dsw2/4IJSYL4QVLAGehsE="
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome
@@ -39,6 +44,18 @@ wifi:
     ssid: "Thermostat Fallback Hotspot"
     password: "LjIM7auzuvHI"
 
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: America/Los_Angeles
+    on_time_sync:
+      then:
+        - lambda: |-
+            if (id(boot_timestamp) == 0) {
+              id(boot_timestamp) = id(sntp_time).now().timestamp;
+            }
+        - component.update: last_flip_time_text
 captive_portal:
 
 # Web server for local control
@@ -58,6 +75,11 @@ output:
     id: led_output
 
 sensor:
+  - platform: uptime
+    name: "Uptime"
+    id: uptime_seconds
+    update_interval: 10s
+
   # DHT11 Temperature and Humidity Sensor
   - platform: dht
     pin: 
@@ -182,7 +204,7 @@ button:
               return id(thermostat_stepper).current_position + delta_steps;
         - lambda: |-
             id(last_flip_time) = millis() / 1000;
-
+        - component.update: last_flip_time_text
   - platform: template
     name: "ON"
     id: btn_on
@@ -197,12 +219,13 @@ button:
               return id(thermostat_stepper).current_position - delta_steps;
         - lambda: |-
             id(last_flip_time) = millis() / 1000;
-
+        - component.update: last_flip_time_text
 text_sensor:
   - platform: template
     name: "Last Flip Time"
     id: last_flip_time_text
     icon: "mdi:clock-outline"
+    update_interval: 5s
     lambda: |-
       if (id(last_flip_time) == 0) {
         return {"Never"};
@@ -215,7 +238,22 @@ text_sensor:
       } else {
         return {str_sprintf("%d hours ago", seconds_ago / 3600)};
       }
-    update_interval: 10s
+
+  - platform: template
+    name: "Last Boot Time"
+    id: last_boot_time_text
+    icon: "mdi:restart"
+    update_interval: 15s
+    lambda: |-
+      if (id(boot_timestamp) == 0) {
+        return {"Unknown (no time sync)"};
+      }
+      time_t ts = (time_t) id(boot_timestamp);
+      struct tm t;
+      localtime_r(&ts, &t);
+      char buf[32];
+      strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &t);
+      return {buf};
 
 binary_sensor:
   # Cooldown indicator
@@ -228,7 +266,8 @@ binary_sensor:
         return false;
       }
       uint32_t seconds_since = (millis() / 1000) - id(last_flip_time);
-      return seconds_since < 300;  // 5 minute cooldown
+      return seconds_since < 3600;  // 60 minute cooldown
+
 
 # Simple interval-based temperature check
 switch:
@@ -247,11 +286,7 @@ switch:
               return id(thermostat_stepper).current_position + delta_steps;
         - lambda: |-
             id(last_flip_time) = millis() / 1000;
-        - text_sensor.template.publish:
-            id: last_flip_time_text
-            state: !lambda |-
-              return {"Just now"};
-
+        - component.update: last_flip_time_text
 interval:
   - interval: 30s
     then:
@@ -272,4 +307,4 @@ interval:
                   return id(thermostat_stepper).current_position + delta_steps;
             - lambda: |-
                 id(last_flip_time) = millis() / 1000;
-
+            - component.update: last_flip_time_text
