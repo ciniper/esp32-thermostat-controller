@@ -80,7 +80,7 @@ sensor:
     id: uptime_seconds
     update_interval: 10s
 
-  # DHT11 Temperature and Humidity Sensor
+  # DHT22 Temperature and Humidity Sensor
   - platform: dht
     pin: 
       number: GPIO4  # D4 pin
@@ -97,8 +97,8 @@ sensor:
       internal: true  # Hide from UI
       filters:
         - filter_out: nan
-    update_interval: 5s  # Faster updates for debugging
-    model: DHT11
+    update_interval: 30s  # Faster updates for debugging
+    model: AM2302
   
   # Temperature display (positioned after automation enabled)
   - platform: template
